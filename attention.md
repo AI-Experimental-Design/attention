@@ -364,17 +364,14 @@ cat out/softmax_scaled.tsv \
 
 </details>
 
-Combining the dot product, scaling, and softmax, we can compute the weight
-assigned to position $j$ when determining the representation of position $i$.
+By scaling the dot products of the query at position $i$ and the keys at
+every position in the sequence and applying softmax, we compute a set of
+weights called attention weights. This approach is called scaled dot-product
+attention.
 
-$$a_{ij} = \frac{e^{q_i \cdot k_j / \sqrt{d_k}}}
-{\sum_{m=1}^{n} e^{q_i \cdot k_m / \sqrt{d_k}}}$$
-
-These weights are called attention weights, and this approach to computing
-them is called scaled dot-product attention. Unlike the query and key
-matrices, attention weights are not learned parameters. They are computed
-from the input using learned parameters and can change from one position
-to another and from one input to another.
+Unlike the query and key matrices, attention weights are not learned
+parameters. They are computed from the input using learned parameters and can
+change from one position to another and from one input to another.
 
 ### Extracting and combining information: Values
 
@@ -836,12 +833,6 @@ The CNN correctly predicted 71.4% of the masked bases in the training data
 but only 25.3% in the test data. The attention model's training accuracy 
 was 44.8%, its validation accuracy was around 27% throughout training,
 and its test accuracy was 26.8%.
-
-| Model | Training accuracy | Test accuracy |
-|---|---:|---:|
-| CNN | 71.40% | 25.25% |
-| Attention | 44.81% | 26.75% |
-| Random guessing | 25.00% | 25.00% |
 
 | Model | Training accuracy | Validation accuracy |
 |---|---|---|
