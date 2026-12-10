@@ -949,7 +949,7 @@ python src/train.py \
     --test out/similarity.test.tsv \
     --model attention \
     --epochs 20 \
-    --out_prefix out/similarity.cnn
+    --out_prefix out/similarity.attention
 Model: attention
 Device: mps
 Parameters: 54,188
