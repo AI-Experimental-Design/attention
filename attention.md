@@ -396,12 +396,10 @@ assumption that the features that make a position relevant are the same
 features that should be shared. Given enough training data, we can relax this
 assumption and let the model learn these two transformations independently.
 
-With attention weights and values calculated for every position, we can now
-combine information from across the sequence into a new representation of
-position $i$. We do this by multiplying the value at each position by its
-attention weight and summing the results.
-
-$$o_i = \sum_{j=1}^{n} a_{ij}v_j$$
+With attention weights and values calculated, we can now combine information
+from across the sequence into a new representation of position $i$. We do
+this by computing a weighted sum of the value vectors, using the attention
+weights to determine how much each position contributes.
 
 We repeat this process for every position in the sequence, producing a new
 set of representations that incorporate context from across the input.
