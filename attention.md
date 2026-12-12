@@ -827,10 +827,11 @@ well the predicted probabilities matched the identity of the masked base.
 #### Training on 20,000 sequences
 
 When trained on 20,000 sequences, both models showed evidence of overfitting.
-The CNN correctly predicted 71.4% of the masked bases in the training data
-but only 25.3% in the test data. The attention model's training accuracy 
-was 44.8%, its validation accuracy was around 27% throughout training,
-and its test accuracy was 26.8%.
+After 20 epochs, the CNN's training and test accuracies (the proportions of
+correctly predicted masked bases) were 0.7402 and 0.2430, and the attention
+model's were 0.4481 and 0.2675. Despite their higher training accuracies,
+both models performed close to the accuracy expected from randomly guessing
+among the four bases (0.25) on the test sequences.
 
 | Model | Training accuracy | Validation accuracy |
 |---|---|---|
@@ -839,35 +840,27 @@ and its test accuracy was 26.8%.
 
 While we expected the CNN to have difficulty with this task because of its
 limited receptive field, the attention model did not have this limitation.
-It could incorporate information from anywhere in the sequence, but it
-appeared not to have learned which positions contained the information needed
-to predict the masked base.
+Attention could incorporate information from anywhere in the sequence, but it
+did not learn to which positions contained the information needed to predict
+the masked base.
 
-To explore this possibility, we examined the attention weights assigned to
-the unmasked copy of the motif throughout training. Since the motif occupied
-six of the 100 positions in each sequence, we would expect it to receive 6%
-of the total attention weight if the weights were distributed uniformly.
+Attention weights reflect the model's estimate of the relevance of each
+position to the current position. We can sum the attention weights assigned
+to the unmasked motif to examine whether the model learned to identify the
+intact copy of the motif. As a baseline, we can consider a naive model that
+assigns equal relevance to every position. With an input sequence of 100
+bases, each position would receive a weight of 0.01, and a 6 bp motif would
+receive a total weight of 0.06. If the model consistently assigned more than
+0.06 of the total attention weight to the unmasked motif, this would suggest
+that it had learned to recognize the motif as relevant.
+
+The attention weight assigned to the unmasked motif went from 0.060022 in the
+first epoch, to 0.061444 and after 20 epochs, suggesting that the model had
+not learned to identify the other copy of the motif. 
 
 | Training loss | Validation loss | Attention on partner motif |
 |---|---|---|
 | <img src="img/similarity.attention.loss.png"> | <img src="img/similarity.attention.val_loss.png"> | <img src="img/similarity.attention.partner_weight.png"> |
-
-While the training loss decreased and the validation loss increased, the
-attention weight assigned to the unmasked motif remained near 6% throughout
-training. After 20 epochs, the model assigned an average of 6.06% of the
-total attention weight to the unmasked motif in the test sequences,
-suggesting that the model had not learned to identify the other copy of
-the motif.
-
-Recall our discussion of inductive biases. By relaxing the locality
-assumption, we gave the attention model the ability to incorporate
-information from anywhere in the sequence, but we also gave it the additional
-task of learning which positions were relevant. We hypothesized that
-20,000 training sequences were not sufficient to learn this relationship
-and increased the size of the training dataset to 200,000 sequences.
-
-
-
 
 <details>
 
@@ -1054,55 +1047,141 @@ cat out/similarity.attention.log.tsv \
     --y_max 1 \
     -t "Attention on Partner Motif" \
     -o img/similarity.attention.partner_weight.png
+```
 
+</details>
 
+This experiment illustrates the tradeoff of relaxing an inductive bias. An
+inductive bias builds assumptions into a model that can limit the types of
+relationships it can learn but also reduce the amount of training data it
+needs. Relaxing an inductive bias gives the model more flexibility, but the
+model must now learn relationships that would otherwise be built into its
+architecture. By relaxing the locality assumption, the attention model gained
+the ability to incorporate information from anywhere in the sequence, but it
+also had to learn which positions were relevant. We hypothesized that 20,000
+training sequences were not sufficient to learn this relationship and
+increased the size of the training dataset to 200,000 sequences.
 
-# Larger training set
+#### Training on 200,000 sequences
+
+To examine whether the amount of training data was limiting what the
+attention model could learn, we increased the size of the training dataset by
+a factor of 10. We trained both models for another 20 epochs using 200,000
+training sequences and the same validation and test sequences as before. We
+did not change the architecture of either model.
+
+Increasing the size of the training dataset had very different effects on
+the two models. After 20 epochs, the CNN's training and test accuracies
+were 0.2668 and 0.2470, and the attention model's were 0.9906 and 0.9940.
+While increasing the amount of training data reduced overfitting in the
+CNN, it did not improve its ability to predict masked bases in the test
+sequences. In contrast, the attention model learned to correctly predict
+nearly all of the masked bases in both the training and test sequences.
+
+| Model | Training accuracy | Validation accuracy |
+|---|---|---|
+| CNN | <img src="img/similarity.large.cnn.train_acc.png"> | <img src="img/similarity.large.cnn.val_acc.png"> |
+| Attention | <img src="img/similarity.large.attention.train_acc.png"> | <img src="img/similarity.large.attention.val_acc.png"> |
+
+Interestingly, the attention model's accuracy did not increase at a
+constant rate throughout training. After 8 epochs, its validation accuracy
+was 0.3935, but just four epochs later it had increased to 0.9565.
+
+As with the smaller training dataset, we examined the attention weights
+assigned to the unmasked motif to determine whether the model had learned
+to identify the other copy of the motif. Before training, the average
+attention weight assigned to the unmasked motif was 0.0600, which was
+consistent with the uniform baseline. After 8 epochs, it had increased
+to 0.1286, and after 12 epochs it had increased to 0.8707. By the end of
+training, the model assigned nearly all of its attention weight (0.9697)
+to the unmasked motif in the validation sequences.
+
+| Training loss | Validation loss | Attention on partner motif |
+|---|---|---|
+| <img src="img/similarity.large.attention.loss.png"> | <img src="img/similarity.large.attention.val_loss.png"> | <img src="img/similarity.large.attention.partner_weight.png"> |
+
+The increase in attention weight assigned to the unmasked motif coincided
+with the increase in prediction accuracy, suggesting that the improvement
+in prediction accuracy was related to the model learning to identify the
+other copy of the motif.
+
+<details>
+
+```bash
+python src/make_tasks.py \
+    --task similarity \
+    --n 200000 \
+    --length 100 \
+    --seed 1 \
+    --out out/similarity.large.train.tsv
+Wrote 200000 similarity sequences to out/similarity.large.train.tsv
+
 python src/train.py \
     --train out/similarity.large.train.tsv \
+    --val out/similarity.val.tsv \
     --test out/similarity.test.tsv \
     --model cnn \
     --epochs 20 \
     --out_prefix out/similarity.large.cnn
-Model: cnn
-Device: mps
-Parameters: 41,900
-Training sequences: 200000
-Test sequences: 4000
-1	1.38669	0.25161
-2	1.38646	0.24802
-3	1.38643	0.24979
-4	1.38642	0.24957
-5	1.38642	0.25057
-6	1.38642	0.24888
-7	1.38634	0.25176
-8	1.38642	0.24961
-9	1.38643	0.25071
-10	1.38643	0.24876
-11	1.38640	0.25134
-12	1.38642	0.24888
-13	1.38640	0.24834
-14	1.38642	0.24906
-15	1.38639	0.25067
-16	1.38641	0.24987
-17	1.38641	0.25133
-18	1.38643	0.25105
-19	1.38640	0.25098
-20	1.38639	0.24977
-Test accuracy: 0.2430
+epoch	updates	loss	train_acc	val_loss	val_acc	val_partner_weight	val_decoy_weight	elapsed
+0	0	nan	nan	1.39872	0.24025	nan	nan	0.30
+1	1563	1.38672	0.25011	1.38685	0.24200	nan	nan	5.22
+2	3126	1.38661	0.25156	1.38677	0.24100	nan	nan	10.07
+3	4689	1.38635	0.25272	1.38620	0.26025	nan	nan	14.91
+4	6252	1.38627	0.25464	1.38633	0.25675	nan	nan	19.75
+5	7815	1.38613	0.25503	1.38629	0.24675	nan	nan	24.59
+6	9378	1.38601	0.25853	1.38682	0.24075	nan	nan	29.49
+7	10941	1.38588	0.25811	1.38685	0.25425	nan	nan	34.85
+8	12504	1.38567	0.25928	1.38579	0.25475	nan	nan	39.80
+9	14067	1.38569	0.25712	1.38527	0.26275	nan	nan	45.15
+10	15630	1.38545	0.26089	1.38647	0.26475	nan	nan	50.53
+11	17193	1.38550	0.25962	1.38515	0.25700	nan	nan	55.57
+12	18756	1.38526	0.26219	1.38661	0.25425	nan	nan	60.90
+13	20319	1.38500	0.26032	1.38622	0.25800	nan	nan	65.73
+14	21882	1.38458	0.26145	1.38828	0.25475	nan	nan	70.57
+15	23445	1.38429	0.26180	1.38759	0.25050	nan	nan	75.48
+16	25008	1.38373	0.26391	1.38750	0.25725	nan	nan	80.52
+17	26571	1.38324	0.26391	1.39006	0.25750	nan	nan	85.58
+18	28134	1.38272	0.26578	1.38768	0.25175	nan	nan	90.50
+19	29697	1.38218	0.26469	1.38809	0.26050	nan	nan	95.54
+20	31260	1.38136	0.26677	1.38960	0.25825	nan	nan	100.62
+Test loss: 1.3930
+Test accuracy: 0.2470
+Partner weight: nan
+Decoy weight: nan
 
 cat out/similarity.large.cnn.log.tsv \
 | csvcut -t -c epoch,train_acc \
 | csvformat -T \
 | tail -n +2 \
+| awk '$2 != "nan"' \
 | python src/plot_line.py \
     --line_style "o-" \
+    --point_size 3 \
     -x "Epoch" \
-    -y "Training accuracy" \
-    -o img/similarity.large.cnn.accuracy.png
+    -y "Accuracy" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Training Accuracy" \
+    -o img/similarity.large.cnn.train_acc.png
+
+cat out/similarity.large.cnn.log.tsv \
+| csvcut -t -c epoch,val_acc \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Accuracy" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Validation Accuracy" \
+    -o img/similarity.large.cnn.val_acc.png
 
 python src/train.py \
     --train out/similarity.large.train.tsv \
+    --val out/similarity.val.tsv \
     --test out/similarity.test.tsv \
     --model attention \
     --epochs 20 \
@@ -1111,73 +1190,136 @@ Model: attention
 Device: mps
 Parameters: 54,188
 Training sequences: 200000
+Validation sequences: 4000
 Test sequences: 4000
-1	1.37825	0.28727
-2	1.36692	0.31272
-3	1.35163	0.33393
-4	1.32765	0.35684
-5	1.27113	0.40436
-6	0.73719	0.69516
-7	0.16322	0.94564
-8	0.11711	0.96089
-9	0.10051	0.96745
-10	0.08470	0.97236
-11	0.07659	0.97586
-12	0.06601	0.97919
-13	0.05287	0.98353
-14	0.03749	0.98923
-15	0.03471	0.99008
-16	0.02800	0.99208
-17	0.02785	0.99226
-18	0.02597	0.99286
-19	0.02368	0.99361
-20	0.02310	0.99398
-Test accuracy: 0.9965
+epoch	updates	loss	train_acc	val_loss	val_acc	val_partner_weight	val_decoy_weight	elapsed
+0	0	nan	nan	1.38705	0.25350	0.060022	nan	0.20
+1	1563	1.38124	0.27882	1.37853	0.30125	0.060109	nan	7.53
+2	3126	1.37253	0.30183	1.37593	0.30900	0.076493	nan	14.81
+3	4689	1.36263	0.31718	1.35576	0.32800	0.091450	nan	21.51
+4	6252	1.34772	0.33344	1.34629	0.32700	0.102270	nan	28.63
+5	7815	1.33207	0.35028	1.32228	0.34550	0.114175	nan	35.04
+6	9378	1.31803	0.36372	1.31130	0.36150	0.123969	nan	41.56
+7	10941	1.30510	0.37654	1.30517	0.37200	0.120860	nan	48.25
+8	12504	1.28888	0.39041	1.28604	0.39350	0.128628	nan	55.28
+9	14067	1.25016	0.41867	1.19137	0.46325	0.184591	nan	61.93
+10	15630	1.00648	0.55878	0.80945	0.66225	0.409827	nan	68.54
+11	17193	0.52145	0.79309	0.27647	0.89925	0.744260	nan	75.07
+12	18756	0.19956	0.93032	0.12447	0.95650	0.870678	nan	82.00
+13	20319	0.10657	0.96569	0.09146	0.97075	0.913933	nan	89.17
+14	21882	0.07067	0.97852	0.05625	0.98300	0.936134	nan	96.47
+15	23445	0.05698	0.98298	0.04928	0.98575	0.943843	nan	103.15
+16	25008	0.05195	0.98472	0.05457	0.98525	0.953252	nan	109.54
+17	26571	0.04635	0.98714	0.04264	0.98975	0.959546	nan	116.00
+18	28134	0.04274	0.98787	0.03845	0.98850	0.960105	nan	122.47
+19	29697	0.03672	0.99001	0.04148	0.98925	0.965766	nan	128.96
+20	31260	0.03579	0.99064	0.03502	0.99175	0.969747	nan	135.49
+Test loss: 0.0254
+Test accuracy: 0.9940
+Partner weight: 0.972937
+Decoy weight: nan
 
 cat out/similarity.large.attention.log.tsv \
 | csvcut -t -c epoch,train_acc \
 | csvformat -T \
 | tail -n +2 \
+| awk '$2 != "nan"' \
 | python src/plot_line.py \
     --line_style "o-" \
+    --point_size 3 \
     -x "Epoch" \
-    -y "Training accuracy" \
-    -o img/similarity.large.attention.accuracy.png
+    -y "Accuracy" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Training Accuracy" \
+    -o img/similarity.large.attention.train_acc.png
 
+cat out/similarity.large.attention.log.tsv \
+| csvcut -t -c epoch,val_acc \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Accuracy" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Validation Accuracy" \
+    -o img/similarity.large.attention.val_acc.png
 
-```
+cat out/similarity.large.attention.log.tsv \
+| csvcut -t -c epoch,loss \
+| csvformat -T \
+| tail -n +2 \
+| awk '$2 != "nan"' \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Cross-entropy loss" \
+    --y_min 0 \
+    --y_max 2 \
+    -t "Training Loss" \
+    -o img/similarity.large.attention.loss.png
 
-[TODO: Include training output.]
+cat out/similarity.large.attention.log.tsv \
+| csvcut -t -c epoch,val_loss \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Cross-entropy loss" \
+    --y_min 0 \
+    --y_max 2 \
+    -t "Validation Loss" \
+    -o img/similarity.large.attention.val_loss.png
 
-```bash
-for task in similarity association; do
-    for model in cnn attention; do
-        cat out/$task.$model.log.tsv \
-        | csvcut -t -c epoch,train_acc \
-        | csvformat -T \
-        | tail -n +2 \
-        | python src/plot_line.py \
-            --line_style "o-" \
-            --point_size 3 \
-            -x "Epoch" \
-            -y "Masked-base accuracy" \
-            -o img/${task}_${model}_accuracy.png
-
-        cat out/$task.$model.log.tsv \
-        | csvcut -t -c epoch,loss \
-        | csvformat -T \
-        | tail -n +2 \
-        | python src/plot_line.py \
-            --line_style "o-" \
-            --point_size 3 \
-            -x "Epoch" \
-            -y "Cross-entropy loss" \
-            -o img/${task}_${model}_loss.png
-    done
-done
+cat out/similarity.large.attention.log.tsv \
+| csvcut -t -c epoch,val_partner_weight \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Attention weight" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Attention on Partner Motif" \
+    -o img/similarity.large.attention.partner_weight.png
 ```
 
 </details>
+
+| Training sequences | Model | Training accuracy | Test accuracy | Attention on partner motif (test) |
+|---|---|---:|---:|---:|
+| 20,000 | CNN | 0.7402 | 0.2430 | - |
+| 20,000 | Attention | 0.4481 | 0.2675 | 0.0606 |
+| 200,000 | CNN | 0.2668 | 0.2470 | - |
+| 200,000 | Attention | 0.9906 | 0.9940 | 0.9729 |
+
+These results illustrate two different limitations on what a model can
+learn. For the CNN, the locality inductive bias limited the information
+available to the model when making a prediction. Increasing the amount
+of training data did not change its receptive field. For the attention
+model, the information needed to make a prediction was available, but
+the model had to learn which positions contained that information.
+
+With the larger training dataset, the attention model learned to identify
+the other copy of the motif without being explicitly told that similarity
+was a good measure of relevance. These results were consistent with our
+hypothesis that the query and key matrices would learn transformations
+that assigned high relevance scores to positions with similar sequence
+contexts.
+
+
+
+
+
+
 
 
 #### Association
