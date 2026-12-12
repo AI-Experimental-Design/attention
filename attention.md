@@ -517,8 +517,6 @@ now contains information from all three positions.
 We can repeat this process using the queries at positions 2 and 3 to compute
 their attention outputs.
 
-######################## TODO
-
 ## Learning attention through masked prediction
 
 The attention parameters $W_Q$, $W_K$, and $W_V$ are learned through gradient
