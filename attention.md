@@ -361,7 +361,6 @@ cat out/softmax_scaled.tsv \
     -o img/softmax_scaled.png
 ```
 
-
 </details>
 
 By scaling the dot products of the query at position $i$ and the keys at
@@ -542,21 +541,20 @@ Since the model needed to distinguish between associated and unrelated motifs
 to predict the masked base, we expected it to learn that relevance was
 determined by associations between sequences rather than their similarity.
 
-We also trained a CNN with a single convolutional layer as a baseline for both
+We also trained a CNN with two convolutional layers as a baseline for both
 tasks. By comparing the two models, we can examine whether attention improves
 prediction accuracy and how the performance of each model changes as the
 distance between relevant positions increases.
 
 ### Data
 
-For each task, we generated 20,000 training sequences, 4,000 validation
-sequences, and 4,000 test sequences. We also generated a larger set of 200,000
-training sequences for the similarity task to examine the effect of training
-set size on prediction accuracy. We used the same validation and test sequences
-for both training set sizes. Each sequence was 100 bp long, with motifs
-inserted at random, nonoverlapping positions in a randomly generated
-background. We checked for additional occurrences of the relevant motifs to
-ensure that the information needed to predict the masked base was unambiguous.
+For each task, we generated training datasets of 20,000 and 200,000
+sequences, along with 4,000 validation sequences and 4,000 test sequences.
+We used the same validation and test sequences for both training set sizes.
+Each sequence was 100 bp long, with motifs inserted at random, nonoverlapping
+positions in a randomly generated background. We checked for additional
+occurrences of the relevant motifs to ensure that the information needed to
+predict the masked base was unambiguous.
 
 #### Similarity
 
@@ -587,6 +585,14 @@ python src/make_tasks.py \
     --seed 1 \
     --out out/similarity.train.tsv
 Wrote 20000 similarity sequences to out/similarity.train.tsv
+
+python src/make_tasks.py \
+    --task similarity \
+    --n 200000 \
+    --length 100 \
+    --seed 1 \
+    --out out/similarity.large.train.tsv
+Wrote 200000 similarity sequences to out/similarity.large.train.tsv
 
 python src/make_tasks.py \
     --task similarity \
@@ -687,6 +693,14 @@ Wrote 20000 association sequences to out/association.train.tsv
 
 python src/make_tasks.py \
     --task association \
+    --n 200000 \
+    --length 100 \
+    --seed 1 \
+    --out out/association.large.train.tsv
+Wrote 200000 association sequences to out/association.large.train.tsv
+
+python src/make_tasks.py \
+    --task association \
     --n 4000 \
     --length 100 \
     --seed 2 \
@@ -699,6 +713,7 @@ python src/make_tasks.py \
     --length 100 \
     --seed 3 \
     --out out/association.val.tsv
+Wrote 4000 association sequences to out/association.val.tsv
 
 head out/association.train.tsv
 sequence	mask	label	partner	distance	decoy
@@ -839,22 +854,22 @@ among the four bases (0.25) on the test sequences.
 While we expected the CNN to have difficulty with this task because of its
 limited receptive field, the attention model did not have this limitation.
 Attention could incorporate information from anywhere in the sequence, but it
-did not learn to which positions contained the information needed to predict
-the masked base.
+did not appear to learn which positions contained the information needed to
+predict the masked base.
 
 Attention weights reflect the model's estimate of the relevance of each
-position to the current position. We can sum the attention weights assigned
-to the unmasked motif to examine whether the model learned to identify the
-intact copy of the motif. As a baseline, we can consider a naive model that
-assigns equal relevance to every position. With an input sequence of 100
-bases, each position would receive a weight of 0.01, and a 6 bp motif would
-receive a total weight of 0.06. If the model consistently assigned more than
-0.06 of the total attention weight to the unmasked motif, this would suggest
-that it had learned to recognize the motif as relevant.
+position to the current position. We can sum the attention weights assigned to
+the unmasked motif to examine whether the model learned to identify the intact
+copy of the motif. As a baseline, we can consider a naive model that assigns
+equal relevance to every position. With an input sequence of 100 bases, each
+position would receive a weight of 0.01, and a 6 bp motif would receive a total
+weight of 0.06. If the model consistently assigned more than 0.06 of the total
+attention weight to the unmasked motif, this would suggest that it had learned
+to recognize the motif as relevant.
 
-The attention weight assigned to the unmasked motif went from 0.060022 in the
-first epoch, to 0.061444 and after 20 epochs, suggesting that the model had
-not learned to identify the other copy of the motif. 
+The average attention weight assigned to the unmasked motif was 0.0600 before
+training and 0.0614 after 20 epochs, suggesting that the model had not learned
+to identify the other copy of the motif. 
 
 | Training loss | Validation loss | Attention on partner motif |
 |---|---|---|
@@ -1064,7 +1079,7 @@ increased the size of the training dataset to 200,000 sequences.
 
 To examine whether the amount of training data was limiting what the
 attention model could learn, we increased the size of the training dataset by
-a factor of 10. We trained both models for another 20 epochs using 200,000
+a factor of 10. We trained both models from scratch for 20 epochs using 200,000
 training sequences and the same validation and test sequences as before. We
 did not change the architecture of either model.
 
@@ -1106,14 +1121,6 @@ other copy of the motif.
 <details>
 
 ```bash
-python src/make_tasks.py \
-    --task similarity \
-    --n 200000 \
-    --length 100 \
-    --seed 1 \
-    --out out/similarity.large.train.tsv
-Wrote 200000 similarity sequences to out/similarity.large.train.tsv
-
 python src/train.py \
     --train out/similarity.large.train.tsv \
     --val out/similarity.val.tsv \
@@ -1299,288 +1306,255 @@ cat out/similarity.large.attention.log.tsv \
 | 200,000 | CNN | 0.2668 | 0.2470 | - |
 | 200,000 | Attention | 0.9906 | 0.9940 | 0.9729 |
 
-These results illustrate two different limitations on what a model can
-learn. For the CNN, the locality inductive bias limited the information
-available to the model when making a prediction. Increasing the amount
-of training data did not change its receptive field. For the attention
-model, the information needed to make a prediction was available, but
-the model had to learn which positions contained that information.
+These results illustrate two different limitations on what a model can learn.
+For the CNN, the locality inductive bias limited the information available to
+the model when making a prediction. Increasing the amount of training data did
+not change its receptive field. For the attention model, the information needed
+to make a prediction was available, but the model had to learn which positions
+contained that information.
 
-With the larger training dataset, the attention model learned to identify
-the other copy of the motif without being explicitly told that similarity
-was a good measure of relevance. These results were consistent with our
-hypothesis that the query and key matrices would learn transformations
-that assigned high relevance scores to positions with similar sequence
-contexts.
+With the larger training dataset, the attention model learned to identify the
+other copy of the motif without being explicitly told that similarity was a
+good measure of relevance. These results were consistent with our hypothesis
+that the query and key matrices would learn transformations that assigned high
+relevance scores to positions with similar sequence contexts.
 
+Since we trained both models for 20 epochs, increasing the size of the training
+dataset also increased the number of gradient updates. We cannot yet
+distinguish between the effects of increasing the amount of training data and
+increasing the number of gradient updates.
 
+### Association
 
+#### Training on 200,000 sequences
 
+For the association task, we trained both models on 200,000 sequences for 20
+epochs using the same model architectures and training parameters as in the
+similarity task.
 
+After 20 epochs, the CNN's training and test accuracies were 0.3326 and
+0.3040, and the attention model's were both 1.0000. While the CNN performed
+slightly better than randomly guessing among the four bases, the attention
+model correctly predicted every masked base in the test sequences.
 
-
-
-#### Association
-
-
-
-<details>
-
-<summary>Training the models</summary>
-
-```bash
-for task in similarity association; do
-    for model in cnn attention; do
-        python src/train.py \
-            --train out/$task.train.tsv \
-            --test out/$task.test.tsv \
-            --model $model \
-            --epochs 20 \
-            --out_prefix out/$task.$model
-    done
-done
-```
-
-[TODO: Include training output.]
-
-```bash
-for task in similarity association; do
-    for model in cnn attention; do
-        cat out/$task.$model.log.tsv \
-        | csvcut -t -c epoch,train_acc \
-        | csvformat -T \
-        | tail -n +2 \
-        | python src/plot_line.py \
-            --line_style "o-" \
-            --point_size 3 \
-            -x "Epoch" \
-            -y "Masked-base accuracy" \
-            -o img/${task}_${model}_accuracy.png
-
-        cat out/$task.$model.log.tsv \
-        | csvcut -t -c epoch,loss \
-        | csvformat -T \
-        | tail -n +2 \
-        | python src/plot_line.py \
-            --line_style "o-" \
-            --point_size 3 \
-            -x "Epoch" \
-            -y "Cross-entropy loss" \
-            -o img/${task}_${model}_loss.png
-    done
-done
-```
-
-</details>
-
-| Similarity | CNN | Attention |
+| Model | Training accuracy | Validation accuracy |
 |---|---|---|
-| Accuracy | <img src="img/similarity_cnn_accuracy.png"> | <img src="img/similarity_attention_accuracy.png"> |
-| Loss | <img src="img/similarity_cnn_loss.png"> | <img src="img/similarity_attention_loss.png"> |
+| CNN | <img src="img/association.large.cnn.train_acc.png"> | <img src="img/association.large.cnn.val_acc.png"> |
+| Attention | <img src="img/association.large.attention.train_acc.png"> | <img src="img/association.large.attention.val_acc.png"> |
 
-| Association | CNN | Attention |
-|---|---|---|
-| Accuracy | <img src="img/association_cnn_accuracy.png"> | <img src="img/association_attention_accuracy.png"> |
-| Loss | <img src="img/association_cnn_loss.png"> | <img src="img/association_attention_loss.png"> |
+The attention model learned the association task faster than the similarity
+task. After just one epoch, the attention model correctly predicted every
+masked base in the validation sequences. In contrast, it took the similarity
+task 12 epochs to reach a validation accuracy of 0.9565.  After one epoch, the
+average attention weights assigned to the associated and decoy motifs went from
+approximately 0.06 to 0.8662 and 0.0077, and after 20 epochs they were 0.8787
+and 0.0064. In the similarity task, it took 12 epochs for the average attention
+weight assigned to the unmasked motif to reach a comparable value of 0.8707.
 
-Since the masked bases were randomly generated, the expected accuracy
-of a model that guessed among the four bases was 25%.
-
-| Task | Random | CNN | Attention |
-|---|---:|---:|---:|
-| Similarity | 25% | TBD | TBD |
-| Association | 25% | TBD | TBD |
-
-[TODO: Compare the training curves and test accuracy of the models.
-Did attention learn both types of relationships?]
-
-### Effect of distance
-
-One of our motivations for introducing attention was the limited
-receptive field of a CNN. Since we knew where we inserted each motif,
-we could measure the distance between the motifs and examine how
-prediction accuracy changed with distance.
-
-We expected the CNN to have difficulty making predictions when the
-information needed to predict the masked base was outside its
-receptive field. In contrast, the attention model could incorporate
-information from any position in the sequence.
-
-<details>
-
-<summary>Measuring accuracy by distance</summary>
-
-```bash
-for task in similarity association; do
-    for model in cnn attention; do
-        cat out/$task.$model.test.tsv \
-        | csvcut -t -c distance,correct \
-        | csvformat -T \
-        | tail -n +2 \
-        | awk 'BEGIN {
-                    OFS="\t"
-                    print "distance", "accuracy", "n"
-                } {
-                    bin=int($1/10)*10
-                    n[bin]++
-                    correct[bin]+=$2
-                } END {
-                    for (bin in n)
-                        print bin, correct[bin]/n[bin], n[bin]
-                }' \
-        > out/$task.$model.distance.tsv
-
-        cat out/$task.$model.distance.tsv \
-        | csvcut -t -c distance,accuracy \
-        | csvformat -T \
-        | tail -n +2 \
-        | sort -k1,1n \
-        | python src/plot_line.py \
-            --line_style "o-" \
-            --point_size 3 \
-            -x "Distance between motifs (bp)" \
-            -y "Masked-base accuracy" \
-            --ymin 0 \
-            --ymax 1 \
-            -o img/${task}_${model}_distance.png
-    done
-done
-```
-
-</details>
-
-| Task | CNN | Attention |
-|---|---|---|
-| Similarity | <img src="img/similarity_cnn_distance.png"> | <img src="img/similarity_attention_distance.png"> |
-| Association | <img src="img/association_cnn_distance.png"> | <img src="img/association_attention_distance.png"> |
-
-[TODO: Discuss how prediction accuracy changed with distance and
-whether these results were consistent with the receptive fields of
-the two models.]
-
-### Examining attention weights
-
-While prediction accuracy tells us how well a model learned a task,
-it does not necessarily tell us how the model made its predictions.
-
-One interesting property of attention is that we can examine the
-weights the model assigned to different positions in the input.
-
-For a sequence of $n$ positions, we can compute an $n \times n$ matrix
-of attention weights, where each row corresponds to a query position
-and each column corresponds to a key position. The value in row $i$
-and column $j$ is the attention weight $a_{ij}$.
-
-We can visualize this matrix as a heatmap called an attention map.
-
-Since our model only predicted the masked base, we only needed to
-compute the attention weights for the query at the masked position.
-We can plot these weights across the sequence to examine which
-positions contributed to the representation of the masked position.
-
-#### Similarity
-
-For the similarity task, we expected the model to assign larger
-attention weights to positions in the unmasked copy of the motif.
-
-Since the value at each position was calculated from a contextual
-embedding with a receptive field of 11 bases, the model did not
-necessarily need to attend to the exact base corresponding to the
-masked base. It could also retrieve information from nearby positions
-whose representations contained information about that base.
-
-![Attention weights for the similarity task](img/similarity_attention.png)
-
-[TODO: Plot attention weights across several test sequences, marking
-the locations of the masked motif and its unmasked copy.]
-
-We also measured the sum of the attention weights assigned to the
-six positions in the unmasked motif across all test sequences.
-
-<details>
-
-<summary>Attention weights within the relevant motif</summary>
-
-```bash
-cat out/similarity.attention.test.tsv \
-| csvcut -t -c partner_weight \
-| tail -n +2 \
-| awk '{sum+=$1} END {print sum/NR}'
-```
-
-[TODO: Include output.]
-
-</details>
-
-[TODO: Compare the observed attention weights to the 6% of the total
-weight that would be assigned to a 6 bp motif if attention weights
-were distributed evenly across the sequence.]
-
-#### Association
-
-For the association task, we expected the model to assign larger
-attention weights to the relevant associated motif than to the
-decoy motif.
-
-![Attention weights for the association task](img/association_attention.png)
-
-[TODO: Plot attention weights across several test sequences, marking
-the locations of the masked motif, relevant motif, and decoy motif.]
-
-We could further examine what the model learned by changing the masked
-motif while leaving the two associated motifs unchanged.
-
-    ... TTAGGA ........ GA?TCA ........ AAGCCT ...
-    ... TTAGGA ........ TC?AGG ........ AAGCCT ...
-
-By changing the masked motif, we changed which information was relevant
-without changing the information available at the associated motifs.
-
-If the model learned to use the query to determine which associated
-motif was relevant, we would expect both the attention weights and
-the predicted base to change.
-
-| Masked motif | `GA?TCA` | `TC?AGG` |
-|---|---|---|
-| Expected prediction | C | T |
-| Model prediction | TBD | TBD |
-| Attention on `TTAGGA` | TBD | TBD |
-| Attention on `AAGCCT` | TBD | TBD |
-
-| `GA?TCA` | `TC?AGG` |
+| Training loss | Validation loss |
 |---|---|
-| <img src="img/association_query1.png"> | <img src="img/association_query2.png"> |
+| <img src="img/association.large.attention.loss.png"> | <img src="img/association.large.attention.val_loss.png"> |
 
-[TODO: Examine whether changing the masked motif changed the attention
-weights and the predicted base.]
+| Attention on associated motif | Attention on decoy motif |
+|---|---|
+| <img src="img/association.large.attention.partner_weight.png"> | <img src="img/association.large.attention.decoy_weight.png"> |
 
-### Interpreting attention weights
+<details>
 
-Attention weights determine how the model combines value vectors from
-different positions. However, the attention weights alone do not tell
-us how important each position was to the final prediction.
+```bash
 
-A position could have a large attention weight but contain a value
-vector that contributed little to the prediction. Similarly, a
-position with a smaller attention weight could contain information
-that had a large effect on the prediction.
+python src/train.py \
+    --train out/association.large.train.tsv \
+    --val out/association.val.tsv \
+    --test out/association.test.tsv \
+    --model cnn \
+    --epochs 20 \
+    --out_prefix out/association.large.cnn
+Model: cnn
+Device: mps
+Parameters: 41,900
+Training sequences: 200000
+Validation sequences: 4000
+Test sequences: 4000
+epoch	updates	loss	train_acc	val_loss	val_acc	val_partner_weight	val_decoy_weight	elapsed
+0	0	nan	nan	1.39653	0.25525	nan	nan	0.29
+1	1563	1.37961	0.27318	1.36701	0.28400	nan	nan	5.24
+2	3126	1.35695	0.29301	1.35143	0.29875	nan	nan	10.11
+3	4689	1.34663	0.30102	1.34673	0.30725	nan	nan	14.97
+4	6252	1.34213	0.30444	1.34108	0.30850	nan	nan	19.83
+5	7815	1.33939	0.30723	1.33884	0.30650	nan	nan	24.66
+6	9378	1.33739	0.31030	1.33850	0.31600	nan	nan	29.47
+7	10941	1.33609	0.31182	1.33743	0.32100	nan	nan	34.26
+8	12504	1.33453	0.31300	1.33761	0.31500	nan	nan	39.17
+9	14067	1.33315	0.31587	1.33814	0.31100	nan	nan	44.04
+10	15630	1.33129	0.31891	1.33443	0.31025	nan	nan	642.57
+11	17193	1.32998	0.31883	1.33574	0.31100	nan	nan	1640.29
+12	18756	1.32861	0.32113	1.33823	0.31675	nan	nan	1645.56
+13	20319	1.32747	0.32316	1.33894	0.31600	nan	nan	1761.75
+14	21882	1.32655	0.32554	1.33954	0.30650	nan	nan	1767.60
+15	23445	1.32540	0.32628	1.34283	0.31375	nan	nan	2677.60
+16	25008	1.32415	0.32757	1.34010	0.31025	nan	nan	2686.29
+17	26571	1.32306	0.32714	1.33915	0.31275	nan	nan	2697.62
+18	28134	1.32236	0.33073	1.34434	0.31150	nan	nan	3625.88
+19	29697	1.32098	0.33194	1.34586	0.31025	nan	nan	3640.37
+20	31260	1.32032	0.33264	1.34480	0.30700	nan	nan	4580.64
+Test loss: 1.3462
+Test accuracy: 0.3040
+Partner weight: nan
+Decoy weight: nan
 
-One way to examine whether a model uses information from a particular
-position is to change the input at that position and examine how the
-prediction changes.
+cat out/association.large.cnn.log.tsv \
+| csvcut -t -c epoch,train_acc \
+| csvformat -T \
+| tail -n +2 \
+| awk '$2 != "nan"' \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Accuracy" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Training Accuracy" \
+    -o img/association.large.cnn.train_acc.png
 
-For the similarity task, we changed the base in the unmasked copy
-of the motif that corresponded to the masked base. For the association
-task, we replaced either the relevant motif or the decoy motif.
+cat out/association.large.cnn.log.tsv \
+| csvcut -t -c epoch,val_acc \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Accuracy" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Validation Accuracy" \
+    -o img/association.large.cnn.val_acc.png
 
-| Task | Modification | Expected effect | Observed effect |
-|---|---|---|---|
-| Similarity | Change corresponding base | Prediction changes | TBD |
-| Association | Replace relevant motif | Prediction changes | TBD |
-| Association | Replace decoy motif | Prediction does not change | TBD |
+python src/train.py \
+    --train out/association.large.train.tsv \
+    --val out/association.val.tsv \
+    --test out/association.test.tsv \
+    --model attention \
+    --epochs 20 \
+    --out_prefix out/association.large.attention
+Test sequences: 4000
+epoch	updates	loss	train_acc	val_loss	val_acc	val_partner_weight	val_decoy_weight	elapsed
+0	0	nan	nan	1.38914	0.24600	0.059979	0.059976	0.40
+1	1563	0.21508	0.88777	0.00005	1.00000	0.866211	0.007651	7.03
+2	3126	0.00139	0.99968	0.00013	1.00000	0.859235	0.008749	13.74
+3	4689	0.00546	0.99897	0.00002	1.00000	0.873854	0.007030	20.18
+4	6252	0.00385	0.99928	0.00003	1.00000	0.869698	0.007147	26.63
+5	7815	0.00280	0.99945	0.00001	1.00000	0.870192	0.007162	33.15
+6	9378	0.00008	0.99999	0.00001	1.00000	0.870442	0.007121	39.76
+7	10941	0.01057	0.99799	0.00300	0.99975	0.875753	0.007918	46.69
+8	12504	0.00035	0.99994	0.00007	1.00000	0.877292	0.007368	53.22
+9	14067	0.00001	1.00000	0.00000	1.00000	0.877567	0.007441	59.69
+10	15630	0.00000	1.00000	0.00000	1.00000	0.877728	0.007328	66.26
+11	17193	0.00000	1.00000	0.00000	1.00000	0.877853	0.007175	72.79
+12	18756	0.00000	1.00000	0.00000	1.00000	0.878000	0.007070	79.25
+13	20319	0.00000	1.00000	0.00000	1.00000	0.878124	0.006932	85.86
+14	21882	0.00000	1.00000	0.00000	1.00000	0.878315	0.006789	92.48
+15	23445	0.00000	1.00000	0.00000	1.00000	0.878436	0.006676	99.00
+16	25008	0.00000	1.00000	0.00000	1.00000	0.878545	0.006544	105.53
+17	26571	0.00000	1.00000	0.00000	1.00000	0.878528	0.006503	112.04
+18	28134	0.00000	1.00000	0.00000	1.00000	0.878648	0.006441	118.58
+19	29697	0.00000	1.00000	0.00000	1.00000	0.878687	0.006427	125.12
+20	31260	0.00000	1.00000	0.00000	1.00000	0.878740	0.006350	131.70
+Test loss: 0.0000
+Test accuracy: 1.0000
+Partner weight: 0.879566
+Decoy weight: 0.006204
 
-[TODO: Determine whether the changes in the predictions support our
-interpretation of the attention weights.]
+cat out/association.large.attention.log.tsv \
+| csvcut -t -c epoch,train_acc \
+| csvformat -T \
+| tail -n +2 \
+| awk '$2 != "nan"' \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Accuracy" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Training Accuracy" \
+    -o img/association.large.attention.train_acc.png
+
+cat out/association.large.attention.log.tsv \
+| csvcut -t -c epoch,val_acc \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Accuracy" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Validation Accuracy" \
+    -o img/association.large.attention.val_acc.png
+
+cat out/association.large.attention.log.tsv \
+| csvcut -t -c epoch,loss \
+| csvformat -T \
+| tail -n +2 \
+| awk '$2 != "nan"' \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Cross-entropy loss" \
+    --y_min 0 \
+    --y_max 2 \
+    -t "Training Loss" \
+    -o img/association.large.attention.loss.png
+
+cat out/association.large.attention.log.tsv \
+| csvcut -t -c epoch,val_loss \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Cross-entropy loss" \
+    --y_min 0 \
+    --y_max 2 \
+    -t "Validation Loss" \
+    -o img/association.large.attention.val_loss.png
+
+cat out/association.large.attention.log.tsv \
+| csvcut -t -c epoch,val_partner_weight \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Attention weight" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Attention on Associated Motif" \
+    -o img/association.large.attention.partner_weight.png
+
+cat out/association.large.attention.log.tsv \
+| csvcut -t -c epoch,val_decoy_weight \
+| csvformat -T \
+| tail -n +2 \
+| python src/plot_line.py \
+    --line_style "o-" \
+    --point_size 3 \
+    -x "Epoch" \
+    -y "Attention weight" \
+    --y_min 0 \
+    --y_max 1 \
+    -t "Attention on Decoy Motif" \
+    -o img/association.large.attention.decoy_weight.png
+```
+
+</details>
 
 ## Questions
 
@@ -1589,10 +1563,11 @@ interpretation of the attention weights.]
    its ability to predict masked bases? How does this relationship differ
    between the two prediction tasks?
 
-2. Train attention models with different numbers of training sequences.
-   Does the amount of data needed to learn the similarity task differ
-   from the amount needed to learn the association task? How might this
-   relate to the inductive biases of the model?
+2. Train both models on the 20,000-sequence association dataset. Compare
+   prediction accuracy and the attention weights assigned to the associated
+   and decoy motifs with the results from 200,000 sequences. Did attention
+   require as much training data for association as for similarity? How
+   might the way we generated the motifs explain these results?
 
 3. Examine the attention weights for several sequences from each task.
    Do the positions with the largest attention weights correspond to
@@ -1600,4 +1575,47 @@ interpretation of the attention weights.]
    the predictions change. Do the changes in the predictions support
    your interpretation of the attention weights?
 
+## Questions
 
+
+1. The CNN's receptive field limits which positions in the sequence can
+   contribute to the prediction of the masked base. How do you expect the CNN's
+   prediction accuracy to change as the distance between the masked motif and
+   the relevant motif increases? How might this relationship differ between the
+   similarity and association tasks?  Develop a hypothesis and explain your
+   reasoning.
+
+   The test output files contain a `distance` column, which records the
+   distance between the two motifs, and a `correct` column, which indicates
+   whether the masked base was correctly predicted (1 or 0).
+
+   ```bash
+   cat out/similarity.large.cnn.test.tsv \
+   | csvcut -t -c distance,correct \
+   | csvformat -T \
+   | head
+   distance	correct
+   36	0
+   74	0
+   8	1
+   28	0
+   8	0
+   50	0
+   26	1
+   27	1
+   23	0
+   ```
+
+   Use these data to design an analysis that tests your hypothesis.
+   Do the results support your hypothesis?
+
+2. The attention model learned the association task much faster than the
+   similarity task. Consider how we generated the training data for each
+   task and what the model needed to learn to make accurate predictions.
+   How much training data do you think is needed to learn each task?
+   Develop a hypothesis and explain your reasoning.
+
+   Generate training datasets of the sizes you think are necessary,
+   train the models, and examine prediction accuracy and the attention
+   weights assigned to the relevant motifs. Do the results support your
+   hypothesis?

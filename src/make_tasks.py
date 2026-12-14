@@ -1,99 +1,167 @@
 #!/usr/bin/env python3
-"""Generate labeled DNA sequences for two tasks that need long-range context.
+"""Generate masked DNA prediction tasks."""
 
---task match   The first 6 bases are a random barcode. Label 1 if an exact
-               copy of the barcode appears somewhere else in the sequence.
-               Label 0 if it does not. With --decoy_frac, that fraction of the
-               negatives contain a decoy, a copy with one base changed. The barcode is different in
-               every sequence, so there is no fixed motif to learn. The model
-               has to compare the start of the sequence to the rest of it,
-               the way an enhancer has to be compatible with its promoter.
-
---task order   Every sequence contains motif A (TATAAA) and motif B
-               (GGGCGG) once each, at random positions. Label 1 if A comes
-               before B. Both classes contain exactly the same motifs, so the
-               only difference is their order.
-
-The column 'distance' records how far apart the two copies (match) or the
-two motifs (order) are.
-
-Usage:
-    python make_tasks.py --task match --n 20000 --out out/match.tsv
-    python make_tasks.py --task order --n 20000 --out out/order.tsv
-"""
 import argparse
+import csv
+import random
 
-import numpy as np
+BASES = 'ACGT'
 
-BASES = np.array(list('ACGT'))
+FAMILIES = [
+    ('GA?TCA', ['CCGGAT', 'TTAGGA', 'ATCCGT', 'GGATCT']),
+    ('TC?AGG', ['ACCTTG', 'GTCAAC', 'CTTGGA', 'AAGCCT'])
+]
 
-
-def get_args():
-    p = argparse.ArgumentParser()
-    p.add_argument('--task', choices=['match', 'order'], required=True)
-    p.add_argument('--n', type=int, default=20000)
-    p.add_argument('--length', type=int, default=100)
-    p.add_argument('--k', type=int, default=6, help='barcode length')
-    p.add_argument('--decoy_frac', type=float, default=0.0,
-                   help='match: fraction of negatives with a one-mismatch decoy')
-    p.add_argument('--seed', type=int, default=0)
-    p.add_argument('--out', required=True)
-    return p.parse_args()
+KEYS = {k for _, group in FAMILIES for k in group}
 
 
-def has_copy(seq, kmer, start):
-    return kmer in seq[start:]
+def generate(rng, task, length, max_attempts=10000):
 
+    for _ in range(max_attempts):
 
-def make_match(rng, L, k, decoy_frac):
-    while True:
-        s = rng.choice(BASES, size=L)
-        bc = s[:k].copy()
-        label = int(rng.random() < 0.5)
-        pos = rng.integers(k + 2, L - k + 1)
-        if label:
-            s[pos:pos + k] = bc
-        elif rng.random() < decoy_frac:
-            decoy = bc.copy()
-            j = rng.integers(k)
-            decoy[j] = rng.choice([b for b in BASES if b != bc[j]])
-            s[pos:pos + k] = decoy
-        seq = ''.join(s)
-        # reject sequences where the label is wrong by chance
-        if has_copy(seq, seq[:k], 1) == bool(label):
-            return seq, label, int(pos)
+        # Select nonoverlapping insertion positions.
+        starts = rng.sample(
+            range(length - 5),
+            3 if task == 'association' else 2
+        )
 
-
-def make_order(rng, L):
-    A, B = 'TATAAA', 'GGGCGG'
-    while True:
-        s = rng.choice(BASES, size=L)
-        p1, p2 = sorted(rng.choice(L - 6, size=2, replace=False))
-        if p2 - p1 < 7:
+        if any(abs(a - b) < 6
+               for i, a in enumerate(starts)
+               for b in starts[i + 1:]):
             continue
-        label = int(rng.random() < 0.5)
-        first, second = (A, B) if label else (B, A)
-        s[p1:p1 + 6] = list(first)
-        s[p2:p2 + 6] = list(second)
-        seq = ''.join(s)
-        if seq.count(A) == 1 and seq.count(B) == 1:
-            return seq, label, int(p2 - p1)
+
+        target, partner = starts[:2]
+        decoy = -1
+
+        # Generate the motifs.
+        if task == 'similarity':
+            motif = ''.join(rng.choices(BASES, k=6))
+            label = motif[2]
+
+            inserts = [
+                (target, motif),
+                (partner, motif)
+            ]
+
+        else:
+            family = rng.randrange(len(FAMILIES))
+            template, keys = FAMILIES[family]
+
+            label = rng.choice(BASES)
+            motif = template.replace('?', label)
+
+            decoy = starts[2]
+            decoy_motif = rng.choice(FAMILIES[1 - family][1])
+
+            inserts = [
+                (target, motif),
+                (partner, keys[BASES.index(label)]),
+                (decoy, decoy_motif)
+            ]
+
+        # Generate a random background sequence.
+        seq = list(rng.choices(BASES, k=length))
+
+        # Insert the motifs.
+        for start, motif in inserts:
+            seq[start:start + 6] = motif
+
+        # Mask the third base of the target motif.
+        mask = target + 2
+        seq[mask] = '?'
+        seq = ''.join(seq)
+
+        # Reject sequences containing ambiguous matches.
+        if task == 'similarity':
+            pattern = seq[target:target + 6]
+
+            matches = [
+                i for i in range(length - 5)
+                if i != target
+                and '?' not in seq[i:i + 6]
+                and seq[i:i + 2] == pattern[:2]
+                and seq[i + 3:i + 6] == pattern[3:]
+            ]
+
+            if matches != [partner]:
+                continue
+
+        else:
+            matches = [
+                i for i in range(length - 5)
+                if seq[i:i + 6] in KEYS
+            ]
+
+            if sorted(matches) != sorted([partner, decoy]):
+                continue
+
+        return (
+            seq,
+            mask,
+            label,
+            partner,
+            abs(target - partner),
+            decoy
+        )
+
+    raise RuntimeError(
+        f'Failed to generate a valid {task} sequence '
+        f'after {max_attempts} attempts'
+    )
 
 
 def main():
-    args = get_args()
-    rng = np.random.default_rng(args.seed)
+    parser = argparse.ArgumentParser(description=__doc__)
+
+    parser.add_argument('--task',
+                        choices=['similarity', 'association'],
+                        required=True)
+
+    parser.add_argument('--n',
+                        type=int,
+                        default=20000)
+
+    parser.add_argument('--length',
+                        type=int,
+                        default=100)
+
+    parser.add_argument('--seed',
+                        type=int,
+                        default=1)
+
+    parser.add_argument('--out',
+                        required=True)
+
+    args = parser.parse_args()
+
+    if args.length < 24:
+        parser.error('length must be at least 24')
+
+    if args.n < 1:
+        parser.error('n must be positive')
+
+    rng = random.Random(args.seed)
+
     with open(args.out, 'w') as f:
-        f.write('seq\tlabel\tdistance\n')
-        labels = []
+        writer = csv.writer(f,
+                            delimiter='\t',
+                            lineterminator='\n')
+
+        writer.writerow([
+            'sequence',
+            'mask',
+            'label',
+            'partner',
+            'distance',
+            'decoy'
+        ])
+
         for _ in range(args.n):
-            if args.task == 'match':
-                seq, y, d = make_match(rng, args.length, args.k, args.decoy_frac)
-            else:
-                seq, y, d = make_order(rng, args.length)
-            labels.append(y)
-            f.write(f'{seq}\t{y}\t{d}\n')
-    print(f'wrote {args.out}: {args.n} sequences, {np.mean(labels):.1%} label 1')
+            writer.writerow(
+                generate(rng, args.task, args.length)
+            )
+
+    print(f'Wrote {args.n} {args.task} sequences to {args.out}')
 
 
 if __name__ == '__main__':
